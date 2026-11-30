@@ -2,16 +2,26 @@
 package com.ashraf.downloader
 
 import android.app.Activity
-import android.os.Bundle
+import android.app.DownloadManager
+import android.content.Context
 import android.content.Intent
 import android.graphics.Color
+import android.net.Uri
+import android.os.Bundle
+import android.os.Environment
 import android.view.Gravity
+import android.view.ViewGroup
 import android.widget.*
+import org.json.JSONObject
+import java.net.HttpURLConnection
+import java.net.URL
+import kotlin.concurrent.thread
 
 class MainActivity : Activity() {
-
     private lateinit var urlInput: EditText
     private lateinit var status: TextView
+    private lateinit var quality: RadioGroup
+    private lateinit var mode: RadioGroup
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -19,108 +29,80 @@ class MainActivity : Activity() {
         val layout = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER
-            setPadding(24, 35, 24, 24)
+            setPadding(24, 30, 24, 24)
             setBackgroundColor(Color.rgb(15, 23, 42))
         }
 
-        val title = TextView(this).apply {
-            text = "ASHRAF DOWNLOADER"
-            textSize = 25f
-            setTextColor(Color.WHITE)
-            gravity = Gravity.CENTER
-        }
-        layout.addView(title)
+        fun label(value: String, size: Float) =
+            TextView(this).apply {
+                text = value
+                textSize = size
+                setTextColor(Color.WHITE)
+                gravity = Gravity.CENTER
+                setPadding(0, 12, 0, 12)
+            }
 
-        val subtitle = TextView(this).apply {
-            text = "تنزيل الفيديوهات والموسيقى مجاناً"
-            textSize = 17f
-            setTextColor(Color.LTGRAY)
-            gravity = Gravity.CENTER
-        }
-        layout.addView(subtitle)
+        layout.addView(label("ASHRAF DOWNLOADER", 25f))
+        layout.addView(label("تنزيل الفيديوهات والموسيقى", 17f))
 
         urlInput = EditText(this).apply {
             hint = "الصق رابط الفيديو هنا"
-            textSize = 16f
-            setSingleLine(false)
             setTextColor(Color.WHITE)
             setHintTextColor(Color.LTGRAY)
-            setPadding(14, 14, 14, 14)
+            textSize = 16f
         }
         layout.addView(urlInput)
 
-        val qualityTitle = TextView(this).apply {
-            text = "اختيار جودة الفيديو"
-            textSize = 18f
-            setTextColor(Color.WHITE)
-            setPadding(0, 25, 0, 8)
-        }
-        layout.addView(qualityTitle)
-
-        val quality = RadioGroup(this).apply {
+        layout.addView(label("جودة الفيديو", 18f))
+        quality = RadioGroup(this).apply {
             orientation = RadioGroup.VERTICAL
         }
 
-        val qualities = listOf("1080p عالية", "720p متوسطة", "480p منخفضة", "360p منخفضة جداً")
-
-        qualities.forEachIndexed { index, name ->
-            val radio = RadioButton(this).apply {
-                text = name
-                textSize = 16f
+        listOf("1080p", "720p", "480p", "360p").forEachIndexed { i, q ->
+            quality.addView(RadioButton(this).apply {
+                text = q
+                id = i + 1
                 setTextColor(Color.WHITE)
-                id = index + 1
-            }
-            quality.addView(radio)
+            })
         }
-        quality.check(1)
+        quality.check(2)
         layout.addView(quality)
 
-        val mode = RadioGroup(this).apply {
+        layout.addView(label("نوع التنزيل", 18f))
+        mode = RadioGroup(this).apply {
             orientation = RadioGroup.HORIZONTAL
         }
 
-        val video = RadioButton(this).apply {
+        mode.addView(RadioButton(this).apply {
             text = "فيديو MP4"
-            setTextColor(Color.WHITE)
             id = 10
-        }
-
-        val audio = RadioButton(this).apply {
-            text = "موسيقى MP3"
             setTextColor(Color.WHITE)
+        })
+        mode.addView(RadioButton(this).apply {
+            text = "صوت MP3"
             id = 11
-        }
-
-        mode.addView(video)
-        mode.addView(audio)
+            setTextColor(Color.WHITE)
+        })
         mode.check(10)
         layout.addView(mode)
 
-        val download = Button(this).apply {
+        val button = Button(this).apply {
             text = "تنزيل الآن"
-            textSize = 18f
         }
-        layout.addView(download)
+        layout.addView(button)
 
-        status = TextView(this).apply {
-            text = "جاهز لاستقبال الرابط"
-            textSize = 15f
-            setTextColor(Color.GREEN)
-            gravity = Gravity.CENTER
-            setPadding(0, 18, 0, 0)
-        }
+        status = label("جاهز لاستقبال الرابط", 15f)
         layout.addView(status)
 
-        download.setOnClickListener {
-            val url = urlInput.text.toString().trim()
-
-            if (!url.startsWith("http")) {
+        button.setOnClickListener {
+            val link = urlInput.text.toString().trim()
+            if (!link.startsWith("http://") &&
+                !link.startsWith("https://")) {
                 status.text = "يرجى إدخال رابط صحيح"
             } else {
-                val selectedQuality = quality.checkedRadioButtonId
-                val selectedMode = mode.checkedRadioButtonId
-
-                status.text = "تم اختيار الرابط والإعدادات. محرك التنزيل قيد الربط."
+                button.isEnabled = false
+                status.text = "جارٍ تجهيز التنزيل..."
+                startDownload(link, button)
             }
         }
 
@@ -128,12 +110,128 @@ class MainActivity : Activity() {
             addView(layout)
         })
 
+        receiveSharedLink(intent)
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        receiveSharedLink(intent)
+    }
+
+    private fun receiveSharedLink(intent: Intent?) {
         if (intent?.action == Intent.ACTION_SEND) {
-            val sharedText = intent.getStringExtra(Intent.EXTRA_TEXT)
-            if (!sharedText.isNullOrBlank()) {
-                urlInput.setText(sharedText)
-                status.text = "تم استقبال الرابط بنجاح"
+            val shared = intent.getStringExtra(Intent.EXTRA_TEXT)
+            if (!shared.isNullOrBlank()) {
+                val link = Regex("https?://\\S+")
+                    .find(shared)?.value ?: shared
+                urlInput.setText(link)
+                status.text = "تم استقبال الرابط"
             }
         }
+    }
+
+    private fun startDownload(link: String, button: Button) {
+        val selected = quality.checkedRadioButtonId
+        val heights = mapOf(1 to "1080", 2 to "720",
+            3 to "480", 4 to "360")
+
+        val audio = mode.checkedRadioButtonId == 11
+
+        thread {
+            try {
+                val endpoint = BuildConfig.COBALT_API_BASE.trimEnd('/') + "/"
+                val connection =
+                    URL(endpoint).openConnection() as HttpURLConnection
+
+                connection.requestMethod = "POST"
+                connection.connectTimeout = 30000
+                connection.readTimeout = 60000
+                connection.doOutput = true
+                connection.setRequestProperty(
+                    "Content-Type", "application/json"
+                )
+                connection.setRequestProperty(
+                    "Accept", "application/json"
+                )
+
+                val body = JSONObject().apply {
+                    put("url", link)
+                    put("videoQuality", heights[selected] ?: "720")
+                    put("downloadMode", if (audio) "audio" else "auto")
+                    put("audioFormat", "mp3")
+                    put("audioBitrate", "128")
+                    put("youtubeVideoCodec", "h264")
+                    put("filenameStyle", "pretty")
+                }
+
+                connection.outputStream.use {
+                    it.write(body.toString().toByteArray(Charsets.UTF_8))
+                }
+
+                val responseCode = connection.responseCode
+                val stream = if (responseCode in 200..299)
+                    connection.inputStream else connection.errorStream
+
+                val response = stream.bufferedReader().use {
+                    it.readText()
+                }
+                connection.disconnect()
+
+                if (responseCode !in 200..299) {
+                    throw Exception("الخادم رفض الطلب: $responseCode")
+                }
+
+                val json = JSONObject(response)
+                val state = json.optString("status")
+
+                val fileUrl = when (state) {
+                    "tunnel", "redirect" -> json.optString("url")
+                    "picker" -> {
+                        val items = json.optJSONArray("picker")
+                        if (items != null && items.length() > 0)
+                            items.getJSONObject(0).optString("url")
+                        else ""
+                    }
+                    else -> ""
+                }
+
+                if (fileUrl.isBlank()) {
+                    throw Exception(
+                        json.optString("error", "لم يرجع الخادم رابط تنزيل")
+                    )
+                }
+
+                runOnUiThread {
+                    enqueueDownload(fileUrl)
+                    status.text = "بدأ تنزيل الملف على هاتفك"
+                    button.isEnabled = true
+                }
+            } catch (e: Exception) {
+                runOnUiThread {
+                    status.text = "تعذر التنزيل: ${e.message}"
+                    button.isEnabled = true
+                }
+            }
+        }
+    }
+
+    private fun enqueueDownload(fileUrl: String) {
+        val request = DownloadManager.Request(Uri.parse(fileUrl))
+            .setTitle("ASHRAF DOWNLOADER")
+            .setDescription("جارٍ تنزيل الملف")
+            .setNotificationVisibility(
+                DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED
+            )
+            .setDestinationInExternalPublicDir(
+                Environment.DIRECTORY_DOWNLOADS,
+                "ASHRAF_${System.currentTimeMillis()}"
+            )
+            .setAllowedOverMetered(true)
+            .setAllowedOverRoaming(true)
+
+        val manager =
+            getSystemService(Context.DOWNLOAD_SERVICE) as DownloadManager
+        manager.enqueue(request)
     }
 }
