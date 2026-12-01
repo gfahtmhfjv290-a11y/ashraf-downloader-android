@@ -1,4 +1,3 @@
-
 import java.util.Base64
 
 plugins {
@@ -43,7 +42,9 @@ android {
             ) {
                 val keystoreFile = rootProject.file("ashraf-release.jks")
                 keystoreFile.writeBytes(
-                    Base64.getDecoder().decode(keystoreBase64)
+                    Base64.getDecoder().decode(
+                        keystoreBase64.replace("\\s".toRegex(), "")
+                    )
                 )
 
                 storeFile = keystoreFile
@@ -80,3 +81,4 @@ android {
         }
     }
 }
+
