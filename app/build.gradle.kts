@@ -11,6 +11,7 @@ android {
         applicationId = "com.ashraf.downloader"
         minSdk = 23
         targetSdk = 35
+
         versionCode = 1
         versionName = "1.0"
 
@@ -32,5 +33,11 @@ android {
 
     kotlinOptions {
         jvmTarget = "17"
+    }
+
+    packaging {
+        resources {
+            excludes += "/META-INF/{AL2.0,LGPL2.1}"
+        }
     }
 }
