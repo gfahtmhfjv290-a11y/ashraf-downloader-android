@@ -16,10 +16,12 @@ import java.net.URL
 import kotlin.concurrent.thread
 
 class MainActivity : Activity() {
+
     private lateinit var urlInput: EditText
     private lateinit var status: TextView
     private lateinit var quality: RadioGroup
     private lateinit var mode: RadioGroup
+    private lateinit var downloadButton: Button
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -31,14 +33,15 @@ class MainActivity : Activity() {
             setBackgroundColor(Color.rgb(15, 23, 42))
         }
 
-        fun label(value: String, size: Float) =
-            TextView(this).apply {
+        fun label(value: String, size: Float): TextView {
+            return TextView(this).apply {
                 text = value
                 textSize = size
                 setTextColor(Color.WHITE)
                 gravity = Gravity.CENTER
                 setPadding(0, 12, 0, 12)
             }
+        }
 
         val splash = ImageView(this).apply {
             setImageResource(R.drawable.ashraf_splash)
@@ -65,22 +68,33 @@ class MainActivity : Activity() {
             setTextColor(Color.WHITE)
             setHintTextColor(Color.LTGRAY)
             textSize = 16f
+            setSingleLine(true)
         }
-        layout.addView(urlInput)
 
-        layout.addView(label("جودة الفيديو", 18f))
+        layout.addView(
+            urlInput,
+            LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            )
+        )
+
+        layout.addView(label("اختر جودة الفيديو", 18f))
 
         quality = RadioGroup(this).apply {
             orientation = RadioGroup.VERTICAL
         }
 
         listOf("1080p", "720p", "480p", "360p")
-            .forEachIndexed { i, q ->
-                quality.addView(RadioButton(this).apply {
-                    text = q
-                    id = i + 1
-                    setTextColor(Color.WHITE)
-                })
+            .forEachIndexed { index, item ->
+                quality.addView(
+                    RadioButton(this).apply {
+                        text = item
+                        id = index + 1
+                        setTextColor(Color.WHITE)
+                        textSize = 16f
+                    }
+                )
             }
 
         quality.check(2)
@@ -90,49 +104,75 @@ class MainActivity : Activity() {
 
         mode = RadioGroup(this).apply {
             orientation = RadioGroup.HORIZONTAL
+            gravity = Gravity.CENTER
         }
 
-        mode.addView(RadioButton(this).apply {
-            text = "فيديو MP4"
-            id = 10
-            setTextColor(Color.WHITE)
-        })
+        mode.addView(
+            RadioButton(this).apply {
+                text = "فيديو MP4"
+                id = 10
+                setTextColor(Color.WHITE)
+            }
+        )
 
-        mode.addView(RadioButton(this).apply {
-            text = "صوت MP3"
-            id = 11
-            setTextColor(Color.WHITE)
-        })
+        mode.addView(
+            RadioButton(this).apply {
+                text = "صوت MP3"
+                id = 11
+                setTextColor(Color.WHITE)
+            }
+        )
 
         mode.check(10)
         layout.addView(mode)
 
-        val button = Button(this).apply {
+        downloadButton = Button(this).apply {
             text = "تنزيل الآن"
+            textSize = 17f
         }
-        layout.addView(button)
+
+        layout.addView(
+            downloadButton,
+            LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            )
+        )
 
         status = label("جاهز لاستقبال الرابط", 15f)
         layout.addView(status)
 
-        button.setOnClickListener {
+        setContentView(
+            ScrollView(this).apply {
+                addView(layout)
+            }
+        )
+
+        downloadButton.setOnClickListener {
             val link = urlInput.text.toString().trim()
 
-            if (!link.startsWith("http://") &&
-                !link.startsWith("https://")) {
+            if (!isValidLink(link)) {
                 status.text = "يرجى إدخال رابط صحيح"
-            } else {
-                button.isEnabled = false
-                status.text = "جارٍ تجهيز التنزيل..."
-                startDownload(link, button)
+                return@setOnClickListener
             }
+
+            downloadButton.isEnabled = false
+            status.text = "جارٍ تجهيز التنزيل..."
+
+            startDownload(link)
         }
 
-        setContentView(ScrollView(this).apply {
-            addView(layout)
-        })
-
         receiveSharedLink(intent)
+    }
+
+    private fun isValidLink(link: String): Boolean {
+        return try {
+            val uri = Uri.parse(link)
+            (uri.scheme == "https" || uri.scheme == "http") &&
+                !uri.host.isNullOrBlank()
+        } catch (e: Exception) {
+            false
+        }
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -147,15 +187,18 @@ class MainActivity : Activity() {
 
             if (!shared.isNullOrBlank()) {
                 val link = Regex("https?://\\S+")
-                    .find(shared)?.value ?: shared
+                    .find(shared)?.value
+                    ?.trimEnd('.', ',', ')', ']', ' ')
 
-                urlInput.setText(link)
-                status.text = "تم استقبال الرابط"
+                if (link != null && isValidLink(link)) {
+                    urlInput.setText(link)
+                    status.text = "تم استقبال الرابط بنجاح"
+                }
             }
         }
     }
 
-    private fun startDownload(link: String, button: Button) {
+    private fun startDownload(link: String) {
         val selected = quality.checkedRadioButtonId
 
         val heights = mapOf(
@@ -168,11 +211,13 @@ class MainActivity : Activity() {
         val audio = mode.checkedRadioButtonId == 11
 
         thread {
+            var connection: HttpURLConnection? = null
+
             try {
                 val endpoint =
                     BuildConfig.COBALT_API_BASE.trimEnd('/') + "/"
 
-                val connection =
+                connection =
                     URL(endpoint).openConnection() as HttpURLConnection
 
                 connection.requestMethod = "POST"
@@ -181,10 +226,13 @@ class MainActivity : Activity() {
                 connection.doOutput = true
 
                 connection.setRequestProperty(
-                    "Content-Type", "application/json"
+                    "Content-Type",
+                    "application/json"
                 )
+
                 connection.setRequestProperty(
-                    "Accept", "application/json"
+                    "Accept",
+                    "application/json"
                 )
 
                 val body = JSONObject().apply {
@@ -198,89 +246,112 @@ class MainActivity : Activity() {
                 }
 
                 connection.outputStream.use {
-                    it.write(
-                        body.toString().toByteArray(Charsets.UTF_8)
-                    )
+                    it.write(body.toString().toByteArray(Charsets.UTF_8))
                 }
 
                 val responseCode = connection.responseCode
 
-                val stream = if (responseCode in 200..299)
-                    connection.inputStream
-                else
-                    connection.errorStream
+                val stream =
+                    if (responseCode in 200..299) {
+                        connection.inputStream
+                    } else {
+                        connection.errorStream
+                    }
 
                 val response = stream?.bufferedReader()?.use {
                     it.readText()
                 } ?: ""
 
-                connection.disconnect()
-
                 if (responseCode !in 200..299) {
-                    throw Exception(
-                        "الخادم رفض الطلب: $responseCode"
-                    )
+                    throw Exception("خطأ من الخادم: $responseCode")
                 }
 
                 val json = JSONObject(response)
                 val state = json.optString("status")
 
                 val fileUrl = when (state) {
-                    "tunnel", "redirect" ->
+                    "tunnel", "redirect" -> {
                         json.optString("url")
+                    }
 
                     "picker" -> {
                         val items = json.optJSONArray("picker")
 
-                        if (items != null && items.length() > 0)
+                        if (items != null && items.length() > 0) {
                             items.getJSONObject(0).optString("url")
-                        else
+                        } else {
                             ""
+                        }
                     }
 
                     else -> ""
                 }
 
-                if (fileUrl.isBlank()) {
+                if (fileUrl.isBlank() ||
+                    !fileUrl.startsWith("https://") &&
+                    !fileUrl.startsWith("http://")) {
                     throw Exception(
                         json.optString(
                             "error",
-                            "لم يرجع الخادم رابط تنزيل"
+                            "لم يرجع الخادم رابط تنزيل صالح"
                         )
                     )
                 }
 
                 runOnUiThread {
-                    enqueueDownload(fileUrl)
-                    status.text = "بدأ تنزيل الملف على هاتفك"
-                    button.isEnabled = true
+                    try {
+                        enqueueDownload(fileUrl, audio)
+                        status.text =
+                            "بدأ التنزيل. تابع التقدم من إشعارات الهاتف"
+                    } catch (e: Exception) {
+                        status.text = "تعذر بدء التنزيل: ${e.message}"
+                    }
+
+                    downloadButton.isEnabled = true
                 }
 
             } catch (e: Exception) {
                 runOnUiThread {
                     status.text = "تعذر التنزيل: ${e.message}"
-                    button.isEnabled = true
+                    downloadButton.isEnabled = true
                 }
+            } finally {
+                connection?.disconnect()
             }
         }
     }
 
-    private fun enqueueDownload(fileUrl: String) {
-        val request = DownloadManager.Request(Uri.parse(fileUrl))
+    private fun enqueueDownload(
+        fileUrl: String,
+        audio: Boolean
+    ) {
+        val extension = if (audio) "mp3" else "mp4"
+
+        val fileName =
+            "ASHRAF_${System.currentTimeMillis()}.$extension"
+
+        val request = DownloadManager.Request(
+            Uri.parse(fileUrl)
+        )
             .setTitle("ASHRAF DOWNLOADER")
             .setDescription("جارٍ تنزيل الملف")
+            .setMimeType(
+                if (audio) "audio/mpeg" else "video/mp4"
+            )
             .setNotificationVisibility(
-                DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED
+                DownloadManager.Request
+                    .VISIBILITY_VISIBLE_NOTIFY_COMPLETED
             )
             .setDestinationInExternalPublicDir(
                 Environment.DIRECTORY_DOWNLOADS,
-                "ASHRAF_${System.currentTimeMillis()}"
+                fileName
             )
             .setAllowedOverMetered(true)
             .setAllowedOverRoaming(true)
 
         val manager =
-            getSystemService(Context.DOWNLOAD_SERVICE) as DownloadManager
+            getSystemService(Context.DOWNLOAD_SERVICE)
+                as DownloadManager
 
         manager.enqueue(request)
     }
