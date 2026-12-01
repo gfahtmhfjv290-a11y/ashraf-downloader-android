@@ -1,3 +1,6 @@
+
+import java.util.Base64
+
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.android")
@@ -11,7 +14,6 @@ android {
         applicationId = "com.ashraf.downloader"
         minSdk = 23
         targetSdk = 35
-
         versionCode = 1
         versionName = "1.0"
 
@@ -20,6 +22,43 @@ android {
             "COBALT_API_BASE",
             "\"https://ashraf.prod.page\""
         )
+    }
+
+    signingConfigs {
+        create("release") {
+            val keystoreBase64 =
+                System.getenv("ANDROID_KEYSTORE_BASE64")
+            val keystorePassword =
+                System.getenv("ANDROID_KEYSTORE_PASSWORD")
+            val keyAlias =
+                System.getenv("ANDROID_KEY_ALIAS")
+            val keyPassword =
+                System.getenv("ANDROID_KEY_PASSWORD")
+
+            if (
+                !keystoreBase64.isNullOrBlank() &&
+                !keystorePassword.isNullOrBlank() &&
+                !keyAlias.isNullOrBlank() &&
+                !keyPassword.isNullOrBlank()
+            ) {
+                val keystoreFile = rootProject.file("ashraf-release.jks")
+                keystoreFile.writeBytes(
+                    Base64.getDecoder().decode(keystoreBase64)
+                )
+
+                storeFile = keystoreFile
+                storePassword = keystorePassword
+                this.keyAlias = keyAlias
+                this.keyPassword = keyPassword
+            }
+        }
+    }
+
+    buildTypes {
+        getByName("release") {
+            signingConfig = signingConfigs.getByName("release")
+            isMinifyEnabled = false
+        }
     }
 
     buildFeatures {
