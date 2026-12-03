@@ -11,7 +11,7 @@ android {
 
     defaultConfig {
         applicationId = "com.ashraf.downloader"
-        minSdk = 23
+        minSdk = 24
         targetSdk = 35
         versionCode = 1
         versionName = "1.0"
@@ -25,14 +25,10 @@ android {
 
     signingConfigs {
         create("release") {
-            val keystoreBase64 =
-                System.getenv("ANDROID_KEYSTORE_BASE64")
-            val keystorePassword =
-                System.getenv("ANDROID_KEYSTORE_PASSWORD")
-            val keyAlias =
-                System.getenv("ANDROID_KEY_ALIAS")
-            val keyPassword =
-                System.getenv("ANDROID_KEY_PASSWORD")
+            val keystoreBase64 = System.getenv("ANDROID_KEYSTORE_BASE64")
+            val keystorePassword = System.getenv("ANDROID_KEYSTORE_PASSWORD")
+            val keyAlias = System.getenv("ANDROID_KEY_ALIAS")
+            val keyPassword = System.getenv("ANDROID_KEY_PASSWORD")
 
             if (
                 !keystoreBase64.isNullOrBlank() &&
@@ -82,3 +78,6 @@ android {
     }
 }
 
+dependencies {
+    implementation("com.google.android.libraries.ads.mobile.sdk:ads-mobile-sdk:1.7.0")
+}
