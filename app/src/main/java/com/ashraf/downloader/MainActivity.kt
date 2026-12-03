@@ -394,7 +394,10 @@ class MainActivity : Activity() {
                 } ?: ""
 
                 if (responseCode !in 200..299) {
-                    throw Exception("خطأ من الخادم: $responseCode")
+                    val details = response.take(800)
+                    throw Exception(
+                        "خطأ من الخادم: $responseCode\n$details"
+                    )
                 }
 
                 val json = JSONObject(response)
