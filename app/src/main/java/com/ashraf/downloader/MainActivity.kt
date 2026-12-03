@@ -1,3 +1,4 @@
+
 package com.ashraf.downloader
 
 import android.app.Activity
@@ -8,6 +9,7 @@ import android.graphics.Color
 import android.net.Uri
 import android.os.Bundle
 import android.os.Environment
+import android.provider.Settings
 import android.view.Gravity
 import android.widget.*
 import org.json.JSONObject
@@ -138,6 +140,27 @@ class MainActivity : Activity() {
                 LinearLayout.LayoutParams.WRAP_CONTENT
             )
         )
+
+        val permissionsButton = Button(this).apply {
+            text = "أذونات الملفات"
+            textSize = 16f
+        }
+
+        layout.addView(
+            permissionsButton,
+            LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            )
+        )
+
+        permissionsButton.setOnClickListener {
+            val settingsIntent = Intent(
+                Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                Uri.parse("package:$packageName")
+            )
+            startActivity(settingsIntent)
+        }
 
         status = label("جاهز لاستقبال الرابط", 15f)
         layout.addView(status)
@@ -356,4 +379,3 @@ class MainActivity : Activity() {
         manager.enqueue(request)
     }
 }
-
