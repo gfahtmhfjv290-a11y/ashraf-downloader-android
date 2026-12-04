@@ -1,83 +1,75 @@
-import java.util.Base64
+package com.ashraf.downloader.engine
 
-plugins {
-    id("com.android.application")
-    id("org.jetbrains.kotlin.android")
+import android.content.Context
+import com.yausername.ffmpeg.FFmpeg
+import com.yausername.youtubedl_android.YoutubeDL
+import com.yausername.youtubedl_android.YoutubeDLRequest
+import com.yausername.youtubedl_android.mapper.VideoInfo
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import java.io.File
+
+enum class DownloadFormat { MP4, MP3 }
+
+enum class VideoQuality(val labelAr: String, val labelEn: String, val maxHeight: Int) {
+    Q_4K("جودة فائقة (4K)", "Ultra HD (4K)", 2160),
+    Q_1080P("جودة عالية (1080p)", "Full HD (1080p)", 1080),
+    Q_720P("جودة متوسطة (720p)", "HD (720p)", 720),
+    Q_480P("جودة قياسية (480p)", "SD (480p)", 480)
 }
 
-android {
-    namespace = "com.ashraf.downloader"
-    compileSdk = 35
+object DownloadEngine {
 
-    defaultConfig {
-        applicationId = "com.ashraf.downloader"
-        minSdk = 24
-        targetSdk = 35
-        versionCode = 1
-        versionName = "1.0"
-
-        buildConfigField(
-            "String",
-            "COBALT_API_BASE",
-            "\"https://ashraf.prod.page\""
-        )
+    fun init(context: Context) {
+        YoutubeDL.getInstance().init(context)
+        FFmpeg.getInstance().init(context)
     }
 
-    signingConfigs {
-        create("release") {
-            val keystoreBase64 = System.getenv("ANDROID_KEYSTORE_BASE64")
-            val keystorePassword = System.getenv("ANDROID_KEYSTORE_PASSWORD")
-            val keyAlias = System.getenv("ANDROID_KEY_ALIAS")
-            val keyPassword = System.getenv("ANDROID_KEY_PASSWORD")
+    suspend fun updateEngine(context: Context) = withContext(Dispatchers.IO) {
+        YoutubeDL.getInstance().updateYoutubeDL(context, YoutubeDL.UpdateChannel.NIGHTLY)
+    }
 
-            if (
-                !keystoreBase64.isNullOrBlank() &&
-                !keystorePassword.isNullOrBlank() &&
-                !keyAlias.isNullOrBlank() &&
-                !keyPassword.isNullOrBlank()
-            ) {
-                val keystoreFile = rootProject.file("ashraf-release.jks")
-                keystoreFile.writeBytes(
-                    Base64.getDecoder().decode(
-                        keystoreBase64.replace("\\s".toRegex(), "")
-                    )
+    suspend fun extractInfo(url: String): VideoInfo = withContext(Dispatchers.IO) {
+        val request = YoutubeDLRequest(url).apply {
+            addOption("--no-playlist")
+            addOption("--no-check-certificates")
+        }
+        YoutubeDL.getInstance().getInfo(request)
+    }
+
+    suspend fun download(
+        url: String,
+        outputDir: File,
+        format: DownloadFormat,
+        quality: VideoQuality,
+        onProgress: (progress: Float, etaSeconds: Long, line: String) -> Unit
+    ) = withContext(Dispatchers.IO) {
+        if (!outputDir.exists()) outputDir.mkdirs()
+
+        val request = YoutubeDLRequest(url).apply {
+            addOption("-o", "${outputDir.absolutePath}/%(title).80s.%(ext)s")
+            addOption("--no-mtime")
+            addOption("--no-playlist")
+            addOption("--add-metadata")
+
+            if (format == DownloadFormat.MP3) {
+                addOption("-x")
+                addOption("--audio-format", "mp3")
+                addOption("--audio-quality", "0")
+                addOption("--embed-thumbnail")
+            } else {
+                addOption(
+                    "-f",
+                    "bestvideo[height<=${quality.maxHeight}][ext=mp4]+bestaudio[ext=m4a]/" +
+                        "bestvideo[height<=${quality.maxHeight}]+bestaudio/" +
+                        "best[height<=${quality.maxHeight}]/best"
                 )
-
-                storeFile = keystoreFile
-                storePassword = keystorePassword
-                this.keyAlias = keyAlias
-                this.keyPassword = keyPassword
+                addOption("--merge-output-format", "mp4")
             }
         }
-    }
 
-    buildTypes {
-        getByName("release") {
-            signingConfig = signingConfigs.getByName("release")
-            isMinifyEnabled = false
+        YoutubeDL.getInstance().execute(request, null) { progress, etaInSeconds, line ->
+            onProgress(progress, etaInSeconds, line)
         }
     }
-
-    buildFeatures {
-        buildConfig = true
-    }
-
-    compileOptions {
-        sourceCompatibility = JavaVersion.VERSION_17
-        targetCompatibility = JavaVersion.VERSION_17
-    }
-
-    kotlinOptions {
-        jvmTarget = "17"
-    }
-
-    packaging {
-        resources {
-            excludes += "/META-INF/{AL2.0,LGPL2.1}"
-        }
-    }
-}
-
-dependencies {
-    implementation("com.google.android.libraries.ads.mobile.sdk:ads-mobile-sdk:1.7.0")
 }
